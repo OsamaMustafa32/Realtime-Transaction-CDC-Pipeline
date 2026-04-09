@@ -21,21 +21,6 @@ A production-grade, event-driven data pipeline that ingests financial transactio
 
 ---
 
-## Pipeline Metrics
-
-| Metric | Value |
-|--------|-------|
-| Ingestion latency (API to DynamoDB) | < 100 ms |
-| CDC capture (DynamoDB to Stream) | Real-time (milliseconds) |
-| Delivery to S3 (Firehose buffer) | 60 seconds or 1 MB, whichever first |
-| End-to-end (API call to queryable in Athena) | ~1-2 minutes |
-| Data format in S3 | Newline-delimited JSON (NDJSON) |
-| S3 partitioning | Automatic by year/month/day/hour |
-| Schema discovery | Automated via Glue Crawler |
-| CDC event types captured | INSERT, MODIFY |
-
----
-
 ## Tech Stack
 
 | Layer | Service | Purpose |
@@ -58,19 +43,19 @@ A production-grade, event-driven data pipeline that ingests financial transactio
 ## End-to-End Workflow
 
 **Phase 1 — Ingestion**
-The client sends a `POST /transactions` request with payment details. API Gateway forwards it to the Ingestion Lambda, which validates required fields, generates a UUID `transaction_id` and ISO 8601 `timestamp` server-side, resolves the `merchant_category` from a lookup table, and writes the complete record to DynamoDB with status `pending`.
+- The client sends a `POST /transactions` request with payment details. API Gateway forwards it to the Ingestion Lambda, which validates required fields, generates a UUID `transaction_id` and ISO 8601 `timestamp` server-side, resolves the `merchant_category` from a lookup table, and writes the complete record to DynamoDB with status `pending`.
 
 **Phase 2 — CDC and Streaming**
-DynamoDB Streams automatically captures the INSERT event the moment the record is written. EventBridge Pipe reads from the stream and forwards each event into Kinesis Data Stream. Firehose consumes from the stream, buffers records into micro-batches, and invokes the Transformation Lambda.
+- DynamoDB Streams automatically captures the INSERT event the moment the record is written. EventBridge Pipe reads from the stream and forwards each event into Kinesis Data Stream. Firehose consumes from the stream, buffers records into micro-batches, and invokes the Transformation Lambda.
 
 **Phase 3 — Transformation**
-The Transformation Lambda decodes the base64-encoded DynamoDB stream records, flattens the typed attribute format (`{"S": "value"}`) into clean JSON, and adds computed fields — `transaction_date`, `amount_category`, and `event_type` (INSERT or MODIFY).
+- The Transformation Lambda decodes the base64-encoded DynamoDB stream records, flattens the typed attribute format (`{"S": "value"}`) into clean JSON, and adds computed fields — `transaction_date`, `amount_category`, and `event_type` (INSERT or MODIFY).
 
 **Phase 4 — Data Lake and Analytics**
-Firehose writes the transformed NDJSON files to S3, automatically partitioned by `year/month/day/hour`. Glue Crawler scans the S3 path, discovers the schema, and registers the table in the Glue Data Catalog. Athena queries the cataloged table using standard SQL.
+- Firehose writes the transformed NDJSON files to S3, automatically partitioned by `year/month/day/hour`. Glue Crawler scans the S3 path, discovers the schema, and registers the table in the Glue Data Catalog. Athena queries the cataloged table using standard SQL.
 
 **Phase 5 — CDC in Action**
-After a short delay, the client sends an update for the same `transaction_id`, changing status from `pending` to `success` or `failed` — simulating bank confirmation. The Lambda performs an `update_item` on DynamoDB, which triggers a MODIFY event in Streams. The MODIFY event flows through the same pipeline and lands in S3 alongside the original INSERT — demonstrating full Change Data Capture.
+- After a short delay, the client sends an update for the same `transaction_id`, changing status from `pending` to `success` or `failed` — simulating bank confirmation. The Lambda performs an `update_item` on DynamoDB, which triggers a MODIFY event in Streams. The MODIFY event flows through the same pipeline and lands in S3 alongside the original INSERT — demonstrating full Change Data Capture.
 
 ![Simulator Output](screenshots/simulator-output.png)
 
